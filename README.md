@@ -14,3 +14,6 @@ Jason Wise Week 3: this sprint went well, after making the help view I realized 
 For the help view I went more based off the UML which make the class look a lot cleaner and super easy to understand which I will now use this type of format when working with GUI in the future
 The filter gave me trouble as I havnt done anything like that before but I was able to figure it out.
 
+Jason Wise Week 4: This sprint wasn't to bad, I do regret not making the log this way from the beginning but I am glad it is the way it is now cause the code will be a lot
+easier to work with as well as build on. I also regret not merging everything as early as monday cause now its going to be harder to merge everything my teammates added to the project.
+
