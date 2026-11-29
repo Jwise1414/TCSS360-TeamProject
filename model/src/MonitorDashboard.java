@@ -5,10 +5,12 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.io.IOException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The main window: shows the header, status line and the menus.
@@ -16,10 +18,20 @@ import java.util.Set;
 public class MonitorDashboard {
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter CLOCK_FORMAT =
+            DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+    private static final int AUTO_UPDATE_MS = 10_000;
+    private static final int MS_PER_SECOND = 1000;
 
     private static final Color BACKGROUND = new Color(0x1E2228);
     private static final Color TEXT = new Color(0xE6E8EB);
     private static final Color MUTED = new Color(0x9AA3AD);
+    private static final Color LOG_BACKGROUND = new Color(0x15181C);
+    private static final int LOG_MARGIN = 10;
+    private static final String NO_ANOMALIES = "No anomalies recorded.";
+    private static final String NO_MATCHES = "No anomalies match this filter.";
+    private static final String NO_ERRORS = "No active errors.";
+    private static final String ALL_FILTER_NAME = "All anomalies";
 
     private static final String FONT_NAME = "Segoe UI";
     private static final int TITLE_FONT_SIZE = 26;
@@ -27,17 +39,16 @@ public class MonitorDashboard {
     private static final int STATUS_FONT_SIZE = 13;
     private static final int LOG_FONT_SIZE = 12;
 
-    private static final int FRAME_WIDTH = 600;
-    private static final int FRAME_HEIGHT = 400;
+    private static final int FRAME_WIDTH = 800;
+    private static final int FRAME_HEIGHT = 550;
     private static final int PADDING_TOP = 24;
     private static final int PADDING_SIDE = 28;
     private static final int PADDING_BOTTOM = 20;
-    private static final int LOG_WIDTH = 450;
-    private static final int LOG_HEIGHT = 250;
+    private static final int DIALOG_LOG_WIDTH = 450;
+    private static final int DIALOG_LOG_HEIGHT = 250;
 
     private static final String FRAME_TITLE = "Monitor Dashboard";
     private static final String UPDATE_TITLE = "Update";
-    private static final String LOG_TITLE = "Anomaly Log";
     private static final String ERRORS_TITLE = "Active Errors";
     private static final String CSV_TITLE = "CSV";
     private static final String FILTER_ID_TITLE = "Filter by ID";
@@ -48,6 +59,11 @@ public class MonitorDashboard {
     private final JFrame myFrame = new JFrame(FRAME_TITLE);
     private final JPanel myPanel = new JPanel();
     private final JLabel myStatusLabel = new JLabel("Open a CSV file from the Menu to begin.");
+    private final JTextArea myLogArea = new JTextArea();
+    private final JLabel myFilterLabel = new JLabel();
+    private Predicate<AnomalyRecord> myFilter = r -> true;
+    private String myFilterName = ALL_FILTER_NAME;
+    private boolean myShowingErrors;
     private MonitorController myController;
 
     MonitorDashboard() {
@@ -62,7 +78,7 @@ public class MonitorDashboard {
         myFrame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         myFrame.setSize(FRAME_WIDTH, FRAME_HEIGHT);
         myFrame.setLocationRelativeTo(null);
-        myFrame.setResizable(false);
+        myFrame.setResizable(true);
 
         myPanel.setLayout(new BorderLayout());
         myPanel.setBackground(BACKGROUND);
@@ -82,6 +98,30 @@ public class MonitorDashboard {
         header.add(subtitle);
         myPanel.add(header, BorderLayout.NORTH);
 
+        // log Area
+        myLogArea.setEditable(false);
+        myLogArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, LOG_FONT_SIZE));
+        myLogArea.setBackground(LOG_BACKGROUND);
+        myLogArea.setForeground(TEXT);
+        myLogArea.setText(NO_ANOMALIES);
+        final JScrollPane logScroll = new JScrollPane(myLogArea);
+        logScroll.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createEmptyBorder(LOG_MARGIN, 0, LOG_MARGIN, 0),
+                BorderFactory.createLineBorder(MUTED)));
+        logScroll.setOpaque(false);
+        logScroll.getViewport().setBackground(LOG_BACKGROUND);
+
+        myFilterLabel.setFont(new Font(FONT_NAME, Font.BOLD, STATUS_FONT_SIZE));
+        myFilterLabel.setForeground(TEXT);
+        myFilterLabel.setBorder(BorderFactory.createEmptyBorder(LOG_MARGIN, 0, 0, 0));
+        myFilterLabel.setText("Showing: " + ALL_FILTER_NAME + " (0)");
+
+        final JPanel logPanel = new JPanel(new BorderLayout());
+        logPanel.setOpaque(false);
+        logPanel.add(myFilterLabel, BorderLayout.NORTH);
+        logPanel.add(logScroll, BorderLayout.CENTER);
+        myPanel.add(logPanel, BorderLayout.CENTER);
+
         myStatusLabel.setFont(new Font(FONT_NAME, Font.PLAIN, STATUS_FONT_SIZE));
         myStatusLabel.setForeground(MUTED);
         myPanel.add(myStatusLabel, BorderLayout.SOUTH);
@@ -89,6 +129,48 @@ public class MonitorDashboard {
         myFrame.add(myPanel);
         buildMenu();
         myFrame.setVisible(true);
+
+
+        final Timer autoUpdate = new Timer(AUTO_UPDATE_MS, e -> autoUpdate());
+        autoUpdate.start();
+    }
+
+
+    private void autoUpdate() {
+        if (myController == null || myController.getCSVFile() == null) {
+            return;
+        }
+        final File file = myController.getCSVFile();
+        try {
+            myController.loadCSV(file);
+        } catch (final IOException | IllegalArgumentException ex) {
+
+            myStatusLabel.setText("Could not reload " + file.getName() + " at "
+                    + CLOCK_FORMAT.format(Instant.now()) + ": " + ex.getMessage());
+            return;
+        }
+        try {
+            runUpdate();
+        } catch (final IllegalStateException ex) {
+            // database problem: report it quietly and try again on the next tick
+            myStatusLabel.setText("Database error at " + CLOCK_FORMAT.format(Instant.now())
+                    + ": " + ex.getMessage());
+        }
+    }
+
+
+    // Checks every drone, saves new anomalies, redraws the main view and updates the status line.
+    // Throws IllegalStateException if the database cannot be written.
+    private List<AnomalyRecord> runUpdate() {
+        final List<AnomalyRecord> found = myController.update();
+        refreshLog();
+        final File file = myController.getCSVFile();
+        myStatusLabel.setText((file == null ? "" : file.getName() + ": ")
+                + "checked " + myController.getDroneCount() + " drones, "
+                + myController.getActiveErrors().size() + " active errors. Last check "
+                + CLOCK_FORMAT.format(Instant.now()) + " (auto every "
+                + AUTO_UPDATE_MS / MS_PER_SECOND + "s).");
+        return found;
     }
 
     /**
@@ -114,7 +196,7 @@ public class MonitorDashboard {
         update.addActionListener(e -> {
             final List<AnomalyRecord> found;
             try {
-                found = myController.update();
+                found = runUpdate();
             } catch (final IllegalStateException ex) {
                 showDatabaseError(UPDATE_TITLE, ex);
                 return;
@@ -123,41 +205,19 @@ public class MonitorDashboard {
                     "Checked " + myController.getDroneCount() + " drones.\n"
                             + found.size() + " new anomalies found.",
                     UPDATE_TITLE, JOptionPane.INFORMATION_MESSAGE);
-            myStatusLabel.setText("Checked " + myController.getDroneCount() + " drones, "
-                    + myController.getActiveErrors().size() + " active errors.");
         });
 
-        //log logic
-        final JMenuItem logOut = new JMenuItem(LOG_TITLE);
-        logOut.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_L, InputEvent.CTRL_DOWN_MASK));
-        menu.add(logOut);
-        logOut.addActionListener(e -> {
-            final List<AnomalyRecord> anomalies = myController.getAnomalies();
-            if (anomalies.isEmpty()) {
-                JOptionPane.showMessageDialog(myFrame, "No anomalies recorded.",
-                        LOG_TITLE, JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            showScrollingMessage(LOG_TITLE, formatRecords(anomalies),
-                    JOptionPane.INFORMATION_MESSAGE);
-        });
 
         //error logic
         final JMenuItem error = new JMenuItem(ERRORS_TITLE);
         error.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK));
         menu.add(error);
         error.addActionListener(e -> {
-            final Set<String> errors = myController.getActiveErrors();
-            if (errors.isEmpty()) {
-                JOptionPane.showMessageDialog(myFrame, "No active errors.",
-                        ERRORS_TITLE, JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            showScrollingMessage(ERRORS_TITLE, String.join("\n", errors),
-                    JOptionPane.WARNING_MESSAGE);
+            myShowingErrors = true;
+            refreshLog();
         });
 
-        //search by type logic (TCS-18)
+        //search by type logic (TCS-18): searches the saved history in the database
         final JMenuItem byType = new JMenuItem("Search By Type...");
         byType.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, InputEvent.CTRL_DOWN_MASK));
         menu.add(byType);
@@ -205,13 +265,15 @@ public class MonitorDashboard {
                 final File file = chooser.getSelectedFile();
                 try {
                     final int count = myController.loadCSV(file);
-                    myStatusLabel.setText("File: " + file.getName() + " (" + count
-                            + " drones). Press Update to check them.");
+                    final List<AnomalyRecord> found = runUpdate();
                     JOptionPane.showMessageDialog(myFrame, "Loaded " + count + " drones from "
-                            + file.getName(), CSV_TITLE, JOptionPane.INFORMATION_MESSAGE);
+                            + file.getName() + ".\n" + found.size() + " new anomalies found.",
+                            CSV_TITLE, JOptionPane.INFORMATION_MESSAGE);
                 } catch (final IOException | IllegalArgumentException ex) {
                     JOptionPane.showMessageDialog(myFrame, "Could not load " + file.getName()
                             + ":\n" + ex.getMessage(), CSV_TITLE, JOptionPane.ERROR_MESSAGE);
+                } catch (final IllegalStateException ex) {
+                    showDatabaseError(CSV_TITLE, ex);
                 }
             }
         });
@@ -220,6 +282,11 @@ public class MonitorDashboard {
 
         //filter logic
         final JMenu filterMenu = new JMenu("Filter");
+        final JMenuItem showAll = new JMenuItem("Show All");
+        showAll.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_A,
+                InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
+        showAll.addActionListener(e -> setFilter(r -> true, ALL_FILTER_NAME));
+        filterMenu.add(showAll);
         filterMenu.add(buildFilterByIDItem());
         filterMenu.addSeparator();
         for (final AnomalyType type : AnomalyType.values()) {
@@ -268,41 +335,56 @@ public class MonitorDashboard {
         return byID;
     }
 
-    // Organizes the Anomalies based off type
+    // Filters the main log to one anomaly type
     private void showAnomaliesOfType(final AnomalyType theType) {
         if (theType == null) {
             throw new IllegalArgumentException("Type cannot be null.");
         }
-        final StringBuilder text = new StringBuilder();
-        int count = 0;
-        for (final AnomalyRecord r : myController.getAnomalies()) {
-            if (r.getType().equals(theType.name())) {
-                text.append(TIME_FORMAT.format(r.getTimestamp()))
-                        .append(COLUMN_GAP).append("Drone #").append(r.getDroneID())
-                        .append(COLUMN_GAP).append(r.getDetails())
-                        .append("\n");
-                count++;
-            }
-        }
-        showScrollingMessage(theType.name() + " (" + count + ")", text.toString(),
-                JOptionPane.INFORMATION_MESSAGE);
+        setFilter(r -> r.getType().equals(theType.name()), theType.name());
     }
 
-    // Organizes the Anomalies based off ID
     private void showAnomaliesOfID(final int theID) {
-        final StringBuilder text = new StringBuilder();
-        int count = 0;
-        for (final AnomalyRecord r : myController.getAnomalies()) {
-            if (r.getDroneID() == theID) {
-                text.append(TIME_FORMAT.format(r.getTimestamp()))
-                        .append(COLUMN_GAP).append(r.getType())
-                        .append(COLUMN_GAP).append(r.getDetails())
-                        .append("\n");
-                count++;
-            }
+        setFilter(r -> r.getDroneID() == theID, "Drone #" + theID);
+    }
+
+
+    private void setFilter(final Predicate<AnomalyRecord> theFilter, final String theName) {
+        if (theFilter == null || theName == null) {
+            throw new IllegalArgumentException("Filter and name cannot be null.");
         }
-        showScrollingMessage("Drone ID: " + theID + "  Anomaly Count: " + count, text.toString(),
-                JOptionPane.INFORMATION_MESSAGE);
+        myFilter = theFilter;
+        myFilterName = theName;
+        myShowingErrors = false;
+        refreshLog();
+    }
+
+
+    private void refreshLog() {
+        if (myShowingErrors) {
+            final Set<String> errors = myController.getActiveErrors();
+            myFilterLabel.setText("Showing: " + ERRORS_TITLE + " (" + errors.size() + ")");
+            setLogText(errors.isEmpty() ? NO_ERRORS : String.join("\n", errors), false);
+            return;
+        }
+        final List<AnomalyRecord> anomalies = myController.getAnomalies();
+        final List<AnomalyRecord> matches = anomalies.stream().filter(myFilter).toList();
+        myFilterLabel.setText("Showing: " + myFilterName + " (" + matches.size() + ")");
+        if (anomalies.isEmpty()) {
+            setLogText(NO_ANOMALIES, false);
+        } else if (matches.isEmpty()) {
+            setLogText(NO_MATCHES, false);
+        } else {
+            setLogText(formatRecords(matches), true);
+        }
+    }
+
+
+    private void setLogText(final String theText, final boolean theScrollToEnd) {
+        if (theText.equals(myLogArea.getText())) {
+            return;
+        }
+        myLogArea.setText(theText);
+        myLogArea.setCaretPosition(theScrollToEnd ? myLogArea.getDocument().getLength() : 0);
     }
 
     // shows a database error (the repository throws IllegalStateException when SQLite fails)
@@ -316,7 +398,7 @@ public class MonitorDashboard {
                 theTitle, JOptionPane.ERROR_MESSAGE);
     }
 
-    // formats anomaly records one per line for the log and search dialogs
+    // formats anomaly records one per line for the main log and the search dialog
     private String formatRecords(final List<AnomalyRecord> theRecords) {
         if (theRecords == null) {
             throw new IllegalArgumentException("Records cannot be null.");
@@ -342,7 +424,7 @@ public class MonitorDashboard {
         area.setEditable(false);
         area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, LOG_FONT_SIZE));
         final JScrollPane scroll = new JScrollPane(area);
-        scroll.setPreferredSize(new Dimension(LOG_WIDTH, LOG_HEIGHT));
+        scroll.setPreferredSize(new Dimension(DIALOG_LOG_WIDTH, DIALOG_LOG_HEIGHT));
         JOptionPane.showMessageDialog(myFrame, scroll, theTitle, theType);
     }
 }

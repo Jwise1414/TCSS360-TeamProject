@@ -7,3 +7,6 @@ Hamsa Farah Week 4: I took time this week on really understanding our SQLite por
 
 Khalil Ahmednoor Week 4:This week was overwhelming and I fell behind. I built the anomaly query window to search anomalies by type, drone ID and date. The query classes were empty placeholders so I had to build them from scratch. Next time I'll keep up with the merges every week.
 
+Jason Wise Week 4: This sprint wasn't to bad, I do regret not making the log this way from the beginning but I am glad it is the way it is now cause the code will be a lot
+easier to work with as well as build on. I also regret not merging everything as early as monday cause now it's going to be harder to merge everything my teammates added to the project.
+
