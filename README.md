@@ -17,3 +17,6 @@ The filter gave me trouble as I havnt done anything like that before but I was a
 Jason Wise Week 4: This sprint wasn't to bad, I do regret not making the log this way from the beginning but I am glad it is the way it is now cause the code will be a lot
 easier to work with as well as build on. I also regret not merging everything as early as monday cause now it's going to be harder to merge everything my teammates added to the project.
 
+Hamsa Farah Week 5: I was able to add to our repository tests. No issues. Main functionality seems to be done. Looking forward to getting the final tests and integration ready.
+
+
