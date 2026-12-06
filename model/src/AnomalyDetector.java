@@ -135,6 +135,32 @@ public class AnomalyDetector {
     }
 
     /**
+     * Forgets every drone's previous values and active conditions. Call this when
+     * starting a new set of drones (for example restarting the simulation) so a
+     * drone that shares an ID with an old one is not reported as a GPS jump.
+     */
+    public void reset() {
+        myPreviousStates.clear();
+        myActiveConditions.clear();
+    }
+
+    /**
+     * Returns the active anomaly types for every drone that has at least one,
+     * keyed by drone ID. Used by the live map to color drones.
+     *
+     * @return a new map of drone ID to a copy of its active anomaly types
+     */
+    public Map<Integer, Set<AnomalyType>> getActiveTypesByDrone() {
+        final Map<Integer, Set<AnomalyType>> result = new HashMap<>();
+        for (final Map.Entry<Integer, Set<AnomalyType>> entry : myActiveConditions.entrySet()) {
+            if (!entry.getValue().isEmpty()) {
+                result.put(entry.getKey(), EnumSet.copyOf(entry.getValue()));
+            }
+        }
+        return result;
+    }
+
+    /**
      * Records an anomaly only when its condition becomes active, and clears it
      * when the condition ends, so a continuing condition is recorded once.
      */

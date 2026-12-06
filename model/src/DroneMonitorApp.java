@@ -66,9 +66,11 @@ public class DroneMonitorApp {
 
     /**
      * Sets up the parts of the application.
-     * The dashboard and controller are connected in the constructor;
-     * more setup will go here as other components are added.
+     * The dashboard and controller are connected in the constructor; this
+     * starts the telemetry simulation so the live map and anomaly log fill
+     * in as soon as the window opens.
      */
     public void buildComponents() {
+        myDashboard.startSimulation();
     }
 }

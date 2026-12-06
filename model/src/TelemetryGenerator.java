@@ -1,6 +1,9 @@
+import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -25,20 +28,88 @@ public class TelemetryGenerator {
     // Defines how frequently telemetry updates occur.
     // The interval is measured in milliseconds, with 1000 milliseconds
     // representing one second.
-    private static final int UPDATE_INTERVAL = 1000;
+    public static final int UPDATE_INTERVAL = 1000;
+
+    /** Chance per drone per update that a scripted anomaly event happens. */
+    private static final double EVENT_CHANCE = 0.015;
+
+    /** Meters in one degree of latitude. */
+    private static final double METERS_PER_DEGREE = 111_320.0;
+
+    /** Altitude drones try to return to after a drop, in meters. */
+    private static final double CRUISE_ALTITUDE = 100.0;
+
+    /** Fraction of the gap to cruise altitude closed each update. */
+    private static final double ALTITUDE_RECOVERY = 0.05;
+
+    /** How far (meters) a drone may wander from its start before it turns back. */
+    private static final double HOME_RADIUS_METERS = 1500.0;
+
+    /** Largest heading change (degrees) per update when steering home. */
+    private static final double HOME_TURN_DEGREES = 8.0;
+
+    private static final double MIN_VELOCITY = 4.0;
+    private static final double MAX_VELOCITY = 20.0;
+    private static final double MAX_BATTERY_DRAIN = 0.1;
+
+    // Ranges for scripted anomaly events. Each minimum is far enough above the
+    // AnomalyDetector threshold that the normal random changes added in the same
+    // update cannot pull it back under the threshold.
+    private static final double MIN_EVENT_DROP = 45.0;
+    private static final double MAX_EVENT_DROP = 80.0;
+    private static final double MIN_EVENT_TURN = 80.0;
+    private static final double MAX_EVENT_TURN = 150.0;
+    private static final double MIN_EVENT_JUMP_DEGREES = 0.012;
+    private static final double MAX_EVENT_JUMP_DEGREES = 0.02;
+
+    /** The kinds of scripted anomaly events. */
+    private enum Event { ALTITUDE_DROP, SHARP_TURN, GPS_SPOOF }
 
     // Manages the background task responsible for automatically updating
     // drone telemetry at the configured interval.
     private ScheduledExecutorService myScheduler;
 
+    // Starting position of each drone, keyed by drone ID ({x = longitude, y = latitude}),
+    // so drones can be steered back instead of wandering off the map.
+    private final Map<Integer, Point2D.Double> myHomes = new HashMap<>();
+
+    // True positions of drones whose GPS is being spoofed this update, keyed by drone ID.
+    // On the next update the drone's reported position returns to its true position.
+    private final Map<Integer, Point2D.Double> mySpoofed = new HashMap<>();
+
     public TelemetryGenerator() {
+        this(new Random());
+    }
+
+    /**
+     * Creates a generator with a specific random source (useful for tests,
+     * where a seeded Random gives the same telemetry every run).
+     *
+     * @param theRandom the random source, not null
+     * @throws IllegalArgumentException if theRandom is null
+     */
+    public TelemetryGenerator(final Random theRandom) {
+        if (theRandom == null) {
+            throw new IllegalArgumentException("Random cannot be null.");
+        }
 
         myDrones = new ArrayList<>();
-        myRandom = new Random();
+        myRandom = theRandom;
 
         // Populate the fleet with the initial drones required by the simulation.
         // This ensures that drone data is available before updates begin.
         initializeDrones();
+        for (final Drone drone : myDrones) {
+            myHomes.put(drone.getDroneID(),
+                    new Point2D.Double(drone.getLongitude(), drone.getLatitude()));
+        }
+    }
+
+    /**
+     * Advances the simulation by one update interval. Use this when the caller
+     */
+    public synchronized void step() {
+        updateDrones();
     }
 
     /**
@@ -46,12 +117,16 @@ public class TelemetryGenerator {
      */
     private void initializeDrones() {
 
-        // Initialize three drones with different starting coordinates,
+        // Initialize four drones with different starting coordinates,
         // altitudes, IDs, battery levels, orientations, and velocities.
         // These initial values provide a starting point for the simulation.
         myDrones.add(new Drone(47.60, -122.33, 100, 1, 100, 90, 10));
         myDrones.add(new Drone(47.61, -122.34, 120, 2, 85, 180, 12));
         myDrones.add(new Drone(47.62, -122.32, 90, 3, 95, 270, 8));
+
+        // Drone 4 starts with a weak battery so the low-battery alert
+        // can be seen within a few minutes of starting the simulation.
+        myDrones.add(new Drone(47.605, -122.315, 110, 4, 22, 45, 11));
     }
 
     /**
@@ -63,43 +138,77 @@ public class TelemetryGenerator {
         // Each drone receives new telemetry values based on its previous
         // state, creating continuous movement throughout the simulation.
         for (Drone drone : myDrones) {
+            final int id = drone.getDroneID();
 
-            // Generate small random changes to the drone's latitude.
-            // Math.min and Math.max prevent the resulting coordinate
-            // from exceeding the valid geographic latitude range.
-            double newLatitude = Math.max(-90, Math.min(90,
-                    drone.getLatitude() + randomChange(0.0001)));
-
-            // Update longitude using a small random adjustment.
-            // The result is restricted to the valid longitude range
-            // to prevent the simulation from producing invalid coordinates.
-            double newLongitude = Math.max(-180, Math.min(180,
-                    drone.getLongitude() + randomChange(0.0001)));
-
-            // Simulate changes in altitude by adding a random adjustment.
-            // Altitude cannot fall below zero because a negative altitude
-            // would not be valid for this simulation.
-            double newAltitude = Math.max(0,
-                    drone.getAltitude() + randomChange(5));
-
-            // Simulate gradual battery consumption.
-            // Unlike other telemetry values, battery decreases over time
-            // rather than randomly increasing or decreasing.
-            // Math.max ensures the battery level never drops below zero.
-            double newBattery = Math.max(0,
-                    drone.getBattery() - myRandom.nextDouble() * 0.05);
+            // If last update was a GPS spoof, start from the true position again.
+            final Point2D.Double truePosition = mySpoofed.remove(id);
+            double latitude = truePosition == null ? drone.getLatitude() : truePosition.y;
+            double longitude = truePosition == null ? drone.getLongitude() : truePosition.x;
 
             // Simulate changes in the drone's orientation.
             // Adding 360 before applying modulo keeps the result within
             // the 0-359 degree range, even when the random adjustment
             // produces a negative orientation change.
             double newOrientation = (drone.getOrientation()
-                    + randomChange(10) + 360) % 360;
+                    + randomChange(10) + steerHome(id, latitude, longitude,
+                    drone.getOrientation()) + 360) % 360;
 
-            // Simulate changes in drone velocity.
-            // Velocity can increase or decrease, but it cannot become negative.
-            double newVelocity = Math.max(0,
-                    drone.getVelocity() + randomChange(1));
+            // Simulate changes in drone velocity, kept within a realistic range.
+            double newVelocity = Math.max(MIN_VELOCITY, Math.min(MAX_VELOCITY,
+                    drone.getVelocity() + randomChange(1)));
+
+            // Move the drone along its heading: velocity is meters per second,
+            // so it travels velocity * interval meters this update.
+            // Heading 0 is north and 90 is east.
+            final double meters = newVelocity * UPDATE_INTERVAL / 1000.0;
+            final double radians = Math.toRadians(newOrientation);
+            latitude += meters * Math.cos(radians) / METERS_PER_DEGREE;
+            longitude += meters * Math.sin(radians)
+                    / (METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude)));
+
+            // Simulate changes in altitude by adding a random adjustment and
+            // easing back toward cruise altitude after a drop.
+            // Altitude cannot fall below zero because a negative altitude
+            // would not be valid for this simulation.
+            double newAltitude = drone.getAltitude() + randomChange(5)
+                    + (CRUISE_ALTITUDE - drone.getAltitude()) * ALTITUDE_RECOVERY;
+
+            // Simulate gradual battery consumption.
+            // Unlike other telemetry values, battery decreases over time
+            // rather than randomly increasing or decreasing.
+            // Math.max ensures the battery level never drops below zero.
+            double newBattery = Math.max(0,
+                    drone.getBattery() - myRandom.nextDouble() * MAX_BATTERY_DRAIN);
+
+            // Occasionally add a scripted anomaly event.
+            if (myRandom.nextDouble() < EVENT_CHANCE) {
+                final Event event = Event.values()[myRandom.nextInt(Event.values().length)];
+                switch (event) {
+                    case ALTITUDE_DROP:
+                        newAltitude -= randomBetween(MIN_EVENT_DROP, MAX_EVENT_DROP);
+                        break;
+                    case SHARP_TURN:
+                        newOrientation = (newOrientation + randomSign()
+                                * randomBetween(MIN_EVENT_TURN, MAX_EVENT_TURN) + 360) % 360;
+                        break;
+                    case GPS_SPOOF:
+                        // report a false position for one update, then return to the true one
+                        mySpoofed.put(id, new Point2D.Double(longitude, latitude));
+                        latitude += randomSign()
+                                * randomBetween(MIN_EVENT_JUMP_DEGREES, MAX_EVENT_JUMP_DEGREES);
+                        longitude += randomSign()
+                                * randomBetween(MIN_EVENT_JUMP_DEGREES, MAX_EVENT_JUMP_DEGREES);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            // Math.min and Math.max prevent the coordinates and altitude
+            // from going outside their valid ranges.
+            final double newLatitude = Math.max(-90, Math.min(90, latitude));
+            final double newLongitude = Math.max(-180, Math.min(180, longitude));
+            newAltitude = Math.max(0, newAltitude);
 
             // Pass all newly calculated telemetry values to the Drone object.
             // The Drone class is responsible for storing the updated values,
@@ -128,6 +237,37 @@ public class TelemetryGenerator {
         // This allows different telemetry properties to change by
         // different amounts depending on the value passed into this method.
         return myRandom.nextDouble(-theLimit, theLimit);
+    }
+
+    // Random value between theMin (inclusive) and theMax (exclusive).
+    private double randomBetween(final double theMin, final double theMax) {
+        return myRandom.nextDouble(theMin, theMax);
+    }
+
+    // Randomly 1 or -1.
+    private int randomSign() {
+        return myRandom.nextBoolean() ? 1 : -1;
+    }
+
+    // When a drone is farther than HOME_RADIUS_METERS from where it started,
+    // returns a small heading change (at most HOME_TURN_DEGREES) that turns it
+    // back toward its start; otherwise returns 0.
+    private double steerHome(final int theID, final double theLatitude,
+                             final double theLongitude, final double theHeading) {
+        final Point2D.Double home = myHomes.get(theID);
+        if (home == null) {
+            return 0;
+        }
+        final double north = (home.y - theLatitude) * METERS_PER_DEGREE;
+        final double east = (home.x - theLongitude) * METERS_PER_DEGREE
+                * Math.cos(Math.toRadians(theLatitude));
+        if (Math.hypot(north, east) <= HOME_RADIUS_METERS) {
+            return 0;
+        }
+        final double bearingHome = Math.toDegrees(Math.atan2(east, north));
+        // signed difference in the range -180 to 180
+        final double difference = ((bearingHome - theHeading) % 360 + 540) % 360 - 180;
+        return Math.max(-HOME_TURN_DEGREES, Math.min(HOME_TURN_DEGREES, difference));
     }
 
     /**
