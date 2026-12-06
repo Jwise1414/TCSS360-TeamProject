@@ -1,10 +1,7 @@
 import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.io.File;
-import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -20,7 +17,6 @@ public class MonitorDashboard {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter CLOCK_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
-    private static final int AUTO_UPDATE_MS = 10_000;
     private static final int MS_PER_SECOND = 1000;
 
     private static final Color BACKGROUND = new Color(0x1E2228);
@@ -39,8 +35,10 @@ public class MonitorDashboard {
     private static final int STATUS_FONT_SIZE = 13;
     private static final int LOG_FONT_SIZE = 12;
 
-    private static final int FRAME_WIDTH = 800;
-    private static final int FRAME_HEIGHT = 550;
+    private static final int FRAME_WIDTH = 1200;
+    private static final int FRAME_HEIGHT = 700;
+    private static final double MAP_SHARE = 0.55;
+    private static final int SPLIT_DIVIDER = 8;
     private static final int PADDING_TOP = 24;
     private static final int PADDING_SIDE = 28;
     private static final int PADDING_BOTTOM = 20;
@@ -50,17 +48,21 @@ public class MonitorDashboard {
     private static final String FRAME_TITLE = "Monitor Dashboard";
     private static final String UPDATE_TITLE = "Update";
     private static final String ERRORS_TITLE = "Active Errors";
-    private static final String CSV_TITLE = "CSV";
     private static final String FILTER_ID_TITLE = "Filter by ID";
     private static final String SEARCH_TYPE_TITLE = "Search By Type";
-    private static final String CSV_EXTENSION = "csv";
+    private static final String START_SIMULATION = "Start Simulation";
+    private static final String STOP_SIMULATION = "Stop Simulation";
     private static final String COLUMN_GAP = "  ";
 
     private final JFrame myFrame = new JFrame(FRAME_TITLE);
     private final JPanel myPanel = new JPanel();
-    private final JLabel myStatusLabel = new JLabel("Open a CSV file from the Menu to begin.");
+    private final JLabel myStatusLabel = new JLabel("Starting simulation...");
     private final JTextArea myLogArea = new JTextArea();
     private final JLabel myFilterLabel = new JLabel();
+    private final DroneMapPanel myMap = new DroneMapPanel();
+    private final Timer mySimulationTimer =
+            new Timer(TelemetryGenerator.UPDATE_INTERVAL, e -> simulationTick());
+    private final JMenuItem mySimulationItem = new JMenuItem(START_SIMULATION);
     private Predicate<AnomalyRecord> myFilter = r -> true;
     private String myFilterName = ALL_FILTER_NAME;
     private boolean myShowingErrors;
@@ -120,7 +122,28 @@ public class MonitorDashboard {
         logPanel.setOpaque(false);
         logPanel.add(myFilterLabel, BorderLayout.NORTH);
         logPanel.add(logScroll, BorderLayout.CENTER);
-        myPanel.add(logPanel, BorderLayout.CENTER);
+
+        // live map on the left, anomaly log on the right
+        final JLabel mapLabel = new JLabel("Live Map");
+        mapLabel.setFont(new Font(FONT_NAME, Font.BOLD, STATUS_FONT_SIZE));
+        mapLabel.setForeground(TEXT);
+        mapLabel.setBorder(BorderFactory.createEmptyBorder(LOG_MARGIN, 0, 0, 0));
+        myMap.setBorder(BorderFactory.createLineBorder(MUTED));
+        final JPanel mapHolder = new JPanel(new BorderLayout());
+        mapHolder.setOpaque(false);
+        mapHolder.setBorder(BorderFactory.createEmptyBorder(LOG_MARGIN, 0, LOG_MARGIN, 0));
+        mapHolder.add(myMap, BorderLayout.CENTER);
+        final JPanel mapPanel = new JPanel(new BorderLayout());
+        mapPanel.setOpaque(false);
+        mapPanel.add(mapLabel, BorderLayout.NORTH);
+        mapPanel.add(mapHolder, BorderLayout.CENTER);
+
+        final JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mapPanel, logPanel);
+        split.setResizeWeight(MAP_SHARE);
+        split.setDividerSize(SPLIT_DIVIDER);
+        split.setBorder(null);
+        split.setOpaque(false);
+        myPanel.add(split, BorderLayout.CENTER);
 
         myStatusLabel.setFont(new Font(FONT_NAME, Font.PLAIN, STATUS_FONT_SIZE));
         myStatusLabel.setForeground(MUTED);
@@ -129,26 +152,40 @@ public class MonitorDashboard {
         myFrame.add(myPanel);
         buildMenu();
         myFrame.setVisible(true);
-
-
-        final Timer autoUpdate = new Timer(AUTO_UPDATE_MS, e -> autoUpdate());
-        autoUpdate.start();
     }
 
 
-    private void autoUpdate() {
-        if (myController == null || myController.getCSVFile() == null) {
-            return;
+    /**
+     * Replaces the drones with the simulated fleet and starts moving them
+     * every TelemetryGenerator.UPDATE_INTERVAL, checking for anomalies after
+     * each move.
+     *
+     * @throws IllegalStateException if no controller has been set
+     */
+    public void startSimulation() {
+        if (myController == null) {
+            throw new IllegalStateException("Set a controller before starting the simulation.");
         }
-        final File file = myController.getCSVFile();
-        try {
-            myController.loadCSV(file);
-        } catch (final IOException | IllegalArgumentException ex) {
+        myController.startSimulation();
+        mySimulationTimer.start();
+        syncSimulationControls();
+        simulationTick();
+    }
 
-            myStatusLabel.setText("Could not reload " + file.getName() + " at "
-                    + CLOCK_FORMAT.format(Instant.now()) + ": " + ex.getMessage());
+    private void stopSimulation() {
+        myController.stopSimulation();
+        syncSimulationControls();
+        myStatusLabel.setText("Simulation stopped. Choose Start Simulation from the Menu to "
+                + "start a new fleet.");
+    }
+
+    // Moves the simulated drones one step, then checks them for anomalies.
+    private void simulationTick() {
+        if (myController == null || !myController.isSimulationRunning()) {
+            syncSimulationControls();
             return;
         }
+        myController.stepSimulation();
         try {
             runUpdate();
         } catch (final IllegalStateException ex) {
@@ -158,18 +195,25 @@ public class MonitorDashboard {
         }
     }
 
+    // Keeps the timer and the Start/Stop menu item in step with the controller.
+    private void syncSimulationControls() {
+        final boolean running = myController != null && myController.isSimulationRunning();
+        if (!running) {
+            mySimulationTimer.stop();
+        }
+        mySimulationItem.setText(running ? STOP_SIMULATION : START_SIMULATION);
+    }
 
     // Checks every drone, saves new anomalies, redraws the main view and updates the status line.
     // Throws IllegalStateException if the database cannot be written.
     private List<AnomalyRecord> runUpdate() {
         final List<AnomalyRecord> found = myController.update();
         refreshLog();
-        final File file = myController.getCSVFile();
-        myStatusLabel.setText((file == null ? "" : file.getName() + ": ")
-                + "checked " + myController.getDroneCount() + " drones, "
+        myMap.refresh();
+        myStatusLabel.setText("Checked " + myController.getDroneCount() + " drones, "
                 + myController.getActiveErrors().size() + " active errors. Last check "
-                + CLOCK_FORMAT.format(Instant.now()) + " (auto every "
-                + AUTO_UPDATE_MS / MS_PER_SECOND + "s).");
+                + CLOCK_FORMAT.format(Instant.now()) + " (every "
+                + TelemetryGenerator.UPDATE_INTERVAL / MS_PER_SECOND + "s).");
         return found;
     }
 
@@ -184,11 +228,26 @@ public class MonitorDashboard {
             throw new IllegalArgumentException("Controller cannot be null.");
         }
         myController = theController;
+        myMap.setController(theController);
     }
 
     public void buildMenu() {
         final JMenuBar menuBar = new JMenuBar();
         final JMenu menu = new JMenu("Menu");
+
+        //simulation logic: one item that starts or stops the live telemetry simulation
+        mySimulationItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R,
+                InputEvent.CTRL_DOWN_MASK));
+        mySimulationItem.addActionListener(e -> {
+            if (myController.isSimulationRunning()) {
+                stopSimulation();
+            } else {
+                startSimulation();
+            }
+        });
+        menu.add(mySimulationItem);
+        menu.addSeparator();
+
         //update logic
         final JMenuItem update = new JMenuItem(UPDATE_TITLE);
         update.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_U, InputEvent.CTRL_DOWN_MASK));
@@ -252,31 +311,6 @@ public class MonitorDashboard {
         query.addActionListener(e -> new AnomalyQueryView(myFrame,
                 new AnomalyQueryController(myController::getHistory,
                         myController::searchByDateRange)).show());
-
-        //chooseCSVfile logic
-        final JMenuItem csv = new JMenuItem("Open CSV...");
-        csv.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK));
-        menu.addSeparator();
-        menu.add(csv);
-        csv.addActionListener(e -> {
-            final JFileChooser chooser = new JFileChooser();
-            chooser.setFileFilter(new FileNameExtensionFilter("CSV files", CSV_EXTENSION));
-            if (chooser.showOpenDialog(myFrame) == JFileChooser.APPROVE_OPTION) {
-                final File file = chooser.getSelectedFile();
-                try {
-                    final int count = myController.loadCSV(file);
-                    final List<AnomalyRecord> found = runUpdate();
-                    JOptionPane.showMessageDialog(myFrame, "Loaded " + count + " drones from "
-                            + file.getName() + ".\n" + found.size() + " new anomalies found.",
-                            CSV_TITLE, JOptionPane.INFORMATION_MESSAGE);
-                } catch (final IOException | IllegalArgumentException ex) {
-                    JOptionPane.showMessageDialog(myFrame, "Could not load " + file.getName()
-                            + ":\n" + ex.getMessage(), CSV_TITLE, JOptionPane.ERROR_MESSAGE);
-                } catch (final IllegalStateException ex) {
-                    showDatabaseError(CSV_TITLE, ex);
-                }
-            }
-        });
 
         menuBar.add(menu);
 

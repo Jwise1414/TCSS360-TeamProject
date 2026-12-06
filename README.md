@@ -7,3 +7,6 @@ easier to work with as well as build on. I also regret not merging everything as
 Hamsa Farah Week 5: I was able to add to our repository tests. No issues. Main functionality seems to be done. Looking forward to getting the final tests and integration ready.
 
 Khalil Ahmednoor Week 5: I updated the UML class diagram with the anomaly query classes and re-tested the app after Jason's merge into integration. Everything worked, so TCS-29 needed no code changes (see screenshot 09). My only issue was stashing old local changes before switching to the integration branch.
+
+Jason Wise Week 6: This week was mainly finishing any required parts that needed to be put in and was not too bad. The work was hard
+but I was able to figure it out after some time.

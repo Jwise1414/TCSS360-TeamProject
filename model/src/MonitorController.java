@@ -1,5 +1,3 @@
-import java.io.File;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -17,7 +15,8 @@ public class MonitorController {
     private final AnomalyDetector myDetector = new AnomalyDetector();
     private final List<AnomalyRecord> myAnomalies = new ArrayList<>();
     private final AnomalyService myService;
-    private File myCSVFile;
+    /** The running simulation, or null when it is stopped. */
+    private TelemetryGenerator mySimulation;
 
     public MonitorController() {
         final DatabaseManager database = new DatabaseManager();
@@ -50,6 +49,24 @@ public class MonitorController {
 
     public int getDroneCount() {
         return myDrones.size();
+    }
+
+    /**
+     * Every drone currently being monitored, in no particular order.
+     *
+     * @return a new list of the drones
+     */
+    public List<Drone> getDrones() {
+        return new ArrayList<>(myDrones.values());
+    }
+
+    /**
+     * The anomaly types active right now for each drone that has any.
+     *
+     * @return a new map of drone ID to its active anomaly types
+     */
+    public Map<Integer, Set<AnomalyType>> getActiveTypesByDrone() {
+        return myDetector.getActiveTypesByDrone();
     }
 
     /**
@@ -121,40 +138,41 @@ public class MonitorController {
     }
 
     /**
-     * Sets the CSV file to read telemetry from.
+     * Replaces the current drones with a new simulated fleet from
+     * TelemetryGenerator. Call {@link #stepSimulation()} once per update
+     * interval to move the drones.
      *
-     * @param theFile the CSV file, not null
-     * @throws IllegalArgumentException if theFile is null
+     * @return the number of simulated drones
      */
-    public void setCSVFile(final File theFile) {
-        if (theFile == null) {
-            throw new IllegalArgumentException("CSV file cannot be null.");
+    public int startSimulation() {
+        mySimulation = new TelemetryGenerator();
+        // the new fleet reuses drone IDs, so forget the old drones' last readings
+        myDetector.reset();
+        myDrones.clear();
+        for (final Drone drone : mySimulation.getDrones()) {
+            addDrone(drone);
         }
-        myCSVFile = theFile;
-    }
-
-    public File getCSVFile() {
-        return myCSVFile;
+        return myDrones.size();
     }
 
     /**
-     * Loads drones from a CSV file, replacing the current drones. Nothing
-     * changes if the file has an error. The detector keeps each drone's
-     * previous reading, so loading a later snapshot of the same drones
-     * lets the next update find drops, turns and GPS jumps.
-     *
-     * @param theFile the CSV file, not null
-     * @return the number of drones loaded
-     * @throws IllegalArgumentException if theFile is null or has an invalid line
-     * @throws IOException if the file cannot be read
+     * Moves the simulated drones forward by one update interval.
+     * Does nothing if the simulation is not running.
      */
-    public int loadCSV(final File theFile) throws IOException {
-        final List<Drone> drones = DroneCSVReader.read(theFile);
-        myDrones.clear();
-        for (final Drone drone : drones) {
-            addDrone(drone);
+    public void stepSimulation() {
+        if (mySimulation != null) {
+            mySimulation.step();
         }
-        setCSVFile(theFile);
-        return drones.size();
+    }
+
+    /**
+     * Stops the simulation. The drones stay where they are on the map.
+     */
+    public void stopSimulation() {
+        mySimulation = null;
+    }
+
+    public boolean isSimulationRunning() {
+        return mySimulation != null;
     }
 }
