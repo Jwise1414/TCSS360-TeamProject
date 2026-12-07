@@ -3,6 +3,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,6 +14,16 @@ import java.util.List;
  * anomaly records and the database where those records are stored.
  */
 public class AnomalyRepository {
+
+    /**
+     * Fixed-length UTC format for stored timestamps. Instant.toString() drops
+     * zero fractions (10:00:00Z vs 10:00:00.5Z), so text comparisons in
+     * BETWEEN and ORDER BY could put times in the wrong order. Always writing
+     * nine fraction digits keeps text order the same as time order.
+     */
+    private static final DateTimeFormatter TIMESTAMP_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'")
+                    .withZone(ZoneOffset.UTC);
 
     // Stores the DatabaseManager used to establish database connections.
     // Keeping this field private prevents other classes from directly
@@ -58,7 +70,7 @@ public class AnomalyRepository {
             // Assign each anomaly property to its corresponding SQL
             // placeholder. The parameter positions start at 1.
             statement.setInt(1, theRecord.getDroneID());
-            statement.setString(2, theRecord.getTimestamp().toString());
+            statement.setString(2, formatTimestamp(theRecord.getTimestamp()));
             statement.setString(3, theRecord.getType());
             statement.setString(4, theRecord.getDetails());
 
@@ -238,8 +250,8 @@ public class AnomalyRepository {
 
             // Convert both Instant values into strings so they can be
             // compared against the timestamp values stored in the database.
-            statement.setString(1, theStart.toString());
-            statement.setString(2, theEnd.toString());
+            statement.setString(1, formatTimestamp(theStart));
+            statement.setString(2, formatTimestamp(theEnd));
 
             try (ResultSet results = statement.executeQuery()) {
 
@@ -281,5 +293,15 @@ public class AnomalyRepository {
                 theResults.getString("type"),
                 theResults.getString("details")
         );
+    }
+
+    /**
+     * Formats a time for storage or comparison in the database.
+     *
+     * @param theTime the time to format, not null
+     * @return the time as fixed-length UTC text
+     */
+    static String formatTimestamp(final Instant theTime) {
+        return TIMESTAMP_FORMAT.format(theTime);
     }
 }
