@@ -10,3 +10,5 @@ Khalil Ahmednoor Week 5: I updated the UML class diagram with the anomaly query 
 
 Jason Wise Week 6: This week was mainly finishing any required parts that needed to be put in and was not too bad. The work was hard
 but I was able to figure it out after some time.
+
+Khalil Ahmednoor Week 6: Re-tested all tests with Jason's updated features. My issue this week was forgetting to log my hours as I went.
