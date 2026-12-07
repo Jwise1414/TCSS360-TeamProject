@@ -1,3 +1,4 @@
+
 package src;
 
 import java.sql.Connection;
@@ -35,6 +36,8 @@ public class AnomalyRepository {
 
     /**
      * Saves one anomaly record into the database.
+     *
+     * @param theRecord the anomaly record to save
      */
     public void save(final AnomalyRecord theRecord) {
 
@@ -46,9 +49,6 @@ public class AnomalyRepository {
             );
         }
 
-        // The question marks are parameter placeholders.
-        // Using PreparedStatement keeps the data separate from the SQL
-        // command, helping prevent SQL injection attacks.
         String sql = "INSERT INTO anomaly_records "
                 + "(drone_id, timestamp, type, details) "
                 + "VALUES (?, ?, ?, ?)";
@@ -57,15 +57,13 @@ public class AnomalyRepository {
              PreparedStatement statement =
                      connection.prepareStatement(sql)) {
 
-            // Assign each anomaly property to its corresponding SQL
-            // placeholder. The parameter positions start at 1.
-            statement.setInt(1, theRecord.getDroneID());
+            // Drone IDs are stored as text to support IDs such as DRONE-01.
+            statement.setString(1, theRecord.getDroneID());
             statement.setString(2, theRecord.getTimestamp().toString());
             statement.setString(3, theRecord.getType());
             statement.setString(4, theRecord.getDetails());
 
-            // Execute the INSERT statement to save the anomaly record
-            // permanently in the database.
+            // Execute the INSERT statement to save the anomaly record.
             statement.executeUpdate();
 
         } catch (SQLException theException) {
@@ -80,145 +78,109 @@ public class AnomalyRepository {
 
     /**
      * Gets every anomaly record, with the newest records first.
+     *
+     * @return all stored anomaly records
      */
     public List<AnomalyRecord> getAll() {
-
-        List<AnomalyRecord> records = new ArrayList<>();
-
-        // Retrieve all stored anomaly records and sort them by timestamp.
-        // DESC places the most recent records at the beginning of the results.
-        String sql = "SELECT id, drone_id, timestamp, type, details "
-                + "FROM anomaly_records ORDER BY timestamp DESC";
-
-        try (Connection connection = myDatabaseManager.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql);
-             ResultSet results = statement.executeQuery()) {
-
-            // Iterate through every row returned by the database.
-            // Each row is converted into an AnomalyRecord object before
-            // being added to the list that will be returned to the caller.
-            while (results.next()) {
-                records.add(createRecord(results));
-            }
-
-        } catch (SQLException theException) {
-
-            // Report database errors that occur while retrieving records.
-            throw new IllegalStateException(
-                    "Error retrieving anomaly records.", theException
-            );
-        }
-
-        return records;
+        return getByFilters(null, null, null, null);
     }
 
     /**
      * Gets all anomaly records for one specific drone.
+     *
+     * @param theDroneID the ID of the drone to search for
+     * @return anomaly records belonging to the specified drone
      */
-    public List<AnomalyRecord> getByDroneID(final int theDroneID) {
+    public List<AnomalyRecord> getByDroneID(final String theDroneID) {
 
-        List<AnomalyRecord> records = new ArrayList<>();
-
-        // The WHERE clause filters the results so only records belonging
-        // to the requested drone are returned. The timestamp ordering
-        // ensures the newest matching records appear first.
-        String sql = "SELECT id, drone_id, timestamp, type, details "
-                + "FROM anomaly_records "
-                + "WHERE drone_id = ? ORDER BY timestamp DESC";
-
-        try (Connection connection = myDatabaseManager.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
-
-            // Assign the requested drone ID to the query placeholder.
-            statement.setInt(1, theDroneID);
-
-            try (ResultSet results = statement.executeQuery()) {
-
-                // Process each matching database row and convert it into
-                // an AnomalyRecord before adding it to the results list.
-                while (results.next()) {
-                    records.add(createRecord(results));
-                }
-            }
-
-        } catch (SQLException theException) {
-
-            throw new IllegalStateException(
-                    "Error retrieving anomaly records.", theException
+        if (theDroneID == null || theDroneID.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Drone ID cannot be empty."
             );
         }
 
-        return records;
+        return getByFilters(theDroneID, null, null, null);
     }
 
     /**
      * Gets all anomaly records that match a specific anomaly type.
+     *
+     * @param theType the anomaly type to search for
+     * @return anomaly records matching the specified type
      */
     public List<AnomalyRecord> getByType(final String theType) {
 
-        // Reject null or blank anomaly types because they cannot provide
-        // a meaningful filter for the database query.
         if (theType == null || theType.isBlank()) {
             throw new IllegalArgumentException(
                     "Anomaly type cannot be empty."
             );
         }
 
-        List<AnomalyRecord> records = new ArrayList<>();
-
-        // Filter the database results by anomaly type.
-        // Only records whose type matches the supplied value are returned.
-        // Results are sorted with the newest anomalies appearing first.
-        String sql = "SELECT id, drone_id, timestamp, type, details "
-                + "FROM anomaly_records "
-                + "WHERE type = ? ORDER BY timestamp DESC";
-
-        try (Connection connection = myDatabaseManager.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
-
-            // Assign the requested anomaly type to the SQL placeholder.
-            statement.setString(1, theType);
-
-            try (ResultSet results = statement.executeQuery()) {
-
-                // Convert every matching database row into an object
-                // and add it to the list of matching anomaly records.
-                while (results.next()) {
-                    records.add(createRecord(results));
-                }
-            }
-
-        } catch (SQLException theException) {
-
-            throw new IllegalStateException(
-                    "Error retrieving anomaly records.", theException
-            );
-        }
-
-        return records;
+        return getByFilters(null, null, null, theType);
     }
 
     /**
      * Gets anomaly records between two timestamps.
      * Both the start and end timestamps are included in the search.
+     *
+     * @param theStart the beginning of the date range
+     * @param theEnd the end of the date range
+     * @return anomaly records within the specified date range
      */
     public List<AnomalyRecord> getByDateRange(
             final Instant theStart,
             final Instant theEnd) {
 
-        // Both timestamps are required to define a valid date range.
         if (theStart == null || theEnd == null) {
             throw new IllegalArgumentException(
                     "Start and end dates cannot be null."
             );
         }
 
-        // A date range must begin before or at the same time as it ends.
-        // Rejecting an invalid range prevents an unintended database search.
         if (theStart.isAfter(theEnd)) {
+            throw new IllegalArgumentException(
+                    "Start date cannot be after end date."
+            );
+        }
+
+        return getByFilters(null, theStart, theEnd, null);
+    }
+
+    /**
+     * Gets anomaly records matching any combination of supplied filters.
+     * A null filter is ignored.
+     *
+     * @param theDroneID optional drone ID filter
+     * @param theStart optional beginning of the date range
+     * @param theEnd optional end of the date range
+     * @param theType optional anomaly type filter
+     * @return anomaly records matching all supplied filters
+     */
+    public List<AnomalyRecord> getByFilters(
+            final String theDroneID,
+            final Instant theStart,
+            final Instant theEnd,
+            final String theType) {
+
+        if (theDroneID != null && theDroneID.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Drone ID cannot be empty."
+            );
+        }
+
+        if (theType != null && theType.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Anomaly type cannot be empty."
+            );
+        }
+
+        if ((theStart == null) != (theEnd == null)) {
+            throw new IllegalArgumentException(
+                    "Both start and end dates must be provided."
+            );
+        }
+
+        if (theStart != null && theStart.isAfter(theEnd)) {
             throw new IllegalArgumentException(
                     "Start date cannot be after end date."
             );
@@ -226,27 +188,45 @@ public class AnomalyRepository {
 
         List<AnomalyRecord> records = new ArrayList<>();
 
-        // BETWEEN retrieves records whose timestamps fall within the
-        // supplied range, including records exactly equal to either endpoint.
-        // DESC ensures the newest matching records appear first.
-        String sql = "SELECT id, drone_id, timestamp, type, details "
-                + "FROM anomaly_records "
-                + "WHERE timestamp BETWEEN ? AND ? "
-                + "ORDER BY timestamp DESC";
+        // Build the query using only the filters supplied by the caller.
+        // Parameter placeholders keep user input separate from SQL.
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, drone_id, timestamp, type, details "
+                        + "FROM anomaly_records WHERE 1 = 1"
+        );
+
+        List<String> parameters = new ArrayList<>();
+
+        if (theDroneID != null) {
+            sql.append(" AND drone_id = ?");
+            parameters.add(theDroneID);
+        }
+
+        if (theStart != null) {
+            sql.append(" AND timestamp BETWEEN ? AND ?");
+            parameters.add(theStart.toString());
+            parameters.add(theEnd.toString());
+        }
+
+        if (theType != null) {
+            sql.append(" AND type = ?");
+            parameters.add(theType);
+        }
+
+        sql.append(" ORDER BY timestamp DESC");
 
         try (Connection connection = myDatabaseManager.getConnection();
              PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+                     connection.prepareStatement(sql.toString())) {
 
-            // Convert both Instant values into strings so they can be
-            // compared against the timestamp values stored in the database.
-            statement.setString(1, theStart.toString());
-            statement.setString(2, theEnd.toString());
+            // Assign each supplied filter to its matching SQL placeholder.
+            for (int i = 0; i < parameters.size(); i++) {
+                statement.setString(i + 1, parameters.get(i));
+            }
 
             try (ResultSet results = statement.executeQuery()) {
 
-                // Iterate through the matching rows and convert each one
-                // into an AnomalyRecord before adding it to the results list.
+                // Convert every matching database row into an object.
                 while (results.next()) {
                     records.add(createRecord(results));
                 }
@@ -278,7 +258,7 @@ public class AnomalyRepository {
         // throughout the repository's retrieval methods.
         return new AnomalyRecord(
                 theResults.getInt("id"),
-                theResults.getInt("drone_id"),
+                theResults.getString("drone_id"),
                 Instant.parse(theResults.getString("timestamp")),
                 theResults.getString("type"),
                 theResults.getString("details")

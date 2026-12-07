@@ -1,4 +1,3 @@
-
 /**
  * Main starting point for the Drone Monitor application.
  * This class brings together the dashboard and controller.
@@ -14,12 +13,13 @@ public class DroneMonitorApp {
     private AnomalyQueryController myQueryController;
 
     public DroneMonitorApp(
+            DatabaseManager theDatabaseManager,
             MonitorDashboard theDashboard,
             MonitorController theController) {
 
         myDashboard = theDashboard;
         myController = theController;
-        myDatabaseManager = new DatabaseManager();
+        myDatabaseManager = theDatabaseManager;
     }
 
     public static void main(String[] args) {
@@ -35,10 +35,18 @@ public class DroneMonitorApp {
             return;
         }
 
-        // Create the dashboard and controller, then put the app together.
+        // Create the repository, controller, and dashboard.
+        AnomalyRepository repository = new AnomalyRepository(databaseManager);
+
+        MonitorController controller = new MonitorController(repository);
+
+        MonitorDashboard dashboard = new MonitorDashboard(controller);
+
+        // Put the application together.
         DroneMonitorApp theApp = new DroneMonitorApp(
-                new MonitorDashboard(),
-                new MonitorController()
+                databaseManager,
+                dashboard,
+                controller
         );
 
         theApp.buildComponents();

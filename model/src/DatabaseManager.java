@@ -1,8 +1,10 @@
+
 package src;
 
 import java.io.File;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
@@ -59,30 +61,43 @@ public class DatabaseManager {
 
         // Create the parent directory when using a file-based database.
         String databasePath = myDatabaseUrl.substring(JDBC_PREFIX.length());
-        File databaseFile = new File(databasePath);
-        File parentDirectory = databaseFile.getParentFile();
 
-        if (parentDirectory != null
-                && !parentDirectory.exists()
-                && !parentDirectory.mkdirs()) {
-            throw new IllegalStateException(
-                    "Could not create the database directory."
-            );
+        // Remove optional SQLite connection parameters from the file path.
+        int queryIndex = databasePath.indexOf('?');
+
+        if (queryIndex >= 0) {
+            databasePath = databasePath.substring(0, queryIndex);
         }
 
-        if (parentDirectory != null && !parentDirectory.isDirectory()) {
-            throw new IllegalStateException(
-                    "The database path is not a directory."
-            );
+        // In-memory databases do not require a directory.
+        if (!databasePath.equals(":memory:")
+                && !databasePath.startsWith("file:")) {
+
+            File databaseFile = new File(databasePath);
+            File parentDirectory = databaseFile.getParentFile();
+
+            if (parentDirectory != null
+                    && !parentDirectory.exists()
+                    && !parentDirectory.mkdirs()) {
+                throw new IllegalStateException(
+                        "Could not create the database directory."
+                );
+            }
+
+            if (parentDirectory != null && !parentDirectory.isDirectory()) {
+                throw new IllegalStateException(
+                        "The database path is not a directory."
+                );
+            }
         }
 
         String createTableSQL =
                 "CREATE TABLE IF NOT EXISTS anomaly_records ("
                         + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                        + "drone_id INTEGER NOT NULL, "
+                        + "drone_id TEXT NOT NULL, "
                         + "timestamp TEXT NOT NULL, "
                         + "type TEXT NOT NULL, "
-                        + "details TEXT"
+                        + "details TEXT NOT NULL"
                         + ")";
 
         try (Connection connection = getConnection();
@@ -90,12 +105,98 @@ public class DatabaseManager {
 
             statement.execute(createTableSQL);
 
+            // Update an existing table if it uses the older schema.
+            migrateAnomalyTable(connection);
+
             System.out.println("Database initialized successfully.");
 
         } catch (SQLException theException) {
             throw new IllegalStateException(
                     "Database initialization failed.", theException
             );
+        }
+    }
+
+    /**
+     * Updates the anomaly table when its schema does not match the SRS.
+     *
+     * @param theConnection active database connection
+     * @throws SQLException if the migration cannot be completed
+     */
+    private void migrateAnomalyTable(final Connection theConnection)
+            throws SQLException {
+
+        boolean needsMigration = false;
+
+        // Check the existing column definitions.
+        try (Statement statement = theConnection.createStatement();
+             ResultSet resultSet =
+                     statement.executeQuery("PRAGMA table_info(anomaly_records)")) {
+
+            while (resultSet.next()) {
+
+                String columnName = resultSet.getString("name");
+                String columnType = resultSet.getString("type");
+                boolean notNull = resultSet.getInt("notnull") == 1;
+
+                if ("drone_id".equals(columnName)
+                        && !"TEXT".equalsIgnoreCase(columnType)) {
+                    needsMigration = true;
+                }
+
+                if ("details".equals(columnName) && !notNull) {
+                    needsMigration = true;
+                }
+            }
+        }
+
+        if (!needsMigration) {
+            return;
+        }
+
+        // Preserve existing records while updating the table structure.
+        boolean originalAutoCommit = theConnection.getAutoCommit();
+
+        try {
+            theConnection.setAutoCommit(false);
+
+            try (Statement statement = theConnection.createStatement()) {
+
+                statement.execute(
+                        "CREATE TABLE anomaly_records_new ("
+                                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                                + "drone_id TEXT NOT NULL, "
+                                + "timestamp TEXT NOT NULL, "
+                                + "type TEXT NOT NULL, "
+                                + "details TEXT NOT NULL"
+                                + ")"
+                );
+
+                statement.execute(
+                        "INSERT INTO anomaly_records_new "
+                                + "(id, drone_id, timestamp, type, details) "
+                                + "SELECT id, CAST(drone_id AS TEXT), "
+                                + "timestamp, type, COALESCE(details, '') "
+                                + "FROM anomaly_records"
+                );
+
+                statement.execute("DROP TABLE anomaly_records");
+
+                statement.execute(
+                        "ALTER TABLE anomaly_records_new "
+                                + "RENAME TO anomaly_records"
+                );
+            }
+
+            theConnection.commit();
+
+        } catch (SQLException theException) {
+
+            theConnection.rollback();
+            throw theException;
+
+        } finally {
+            theConnection.setAutoCommit(originalAutoCommit);
         }
     }
 }
