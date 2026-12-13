@@ -1,6 +1,5 @@
 import javax.swing.JPanel;
 import javax.swing.Timer;
-import javax.swing.ToolTipManager;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -8,7 +7,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.event.MouseEvent;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -18,8 +16,8 @@ import java.util.Set;
  * Live map of the drone fleet. Each drone is drawn as a dot at its GPS
  * position with its ID next to it. The dot is green when the drone is
  * normal, amber for low battery and red for an unsafe maneuver or possible
- * GPS spoofing. The map zooms to fit the fleet and shows a drone's full
- * telemetry when the mouse hovers over it.
+ * GPS spoofing. The map zooms to fit the fleet. Each drone's full telemetry
+ * is shown in the telemetry table under the map (TelemetryTablePanel).
  *
  * <p>The panel redraws itself on a timer, reading the drones from the
  * controller each time, so it always shows the latest telemetry.</p>
@@ -42,9 +40,6 @@ public final class DroneMapPanel extends JPanel {
 
     /** About how many grid lines to draw along each axis. */
     private static final int TARGET_GRID_LINES = 5;
-
-    /** How close (in pixels) the mouse must be to a drone to show its tooltip. */
-    private static final int HOVER_RADIUS = 10;
 
     private static final int MARGIN = 36;
     private static final int DOT_SIZE = 10;
@@ -70,10 +65,6 @@ public final class DroneMapPanel extends JPanel {
     private transient List<Drone> myDrones = Collections.emptyList();
     private transient Map<Integer, Set<AnomalyType>> myActive = Collections.emptyMap();
 
-    /** Screen positions from the last paint, used to find the drone under the mouse. */
-    private int[] myScreenX = new int[0];
-    private int[] myScreenY = new int[0];
-
     private transient MonitorController myController;
 
     /** Creates the map and starts its refresh timer. */
@@ -81,7 +72,6 @@ public final class DroneMapPanel extends JPanel {
         super();
         setBackground(BACKGROUND);
         setPreferredSize(new Dimension(PREFERRED_WIDTH, PREFERRED_HEIGHT));
-        ToolTipManager.sharedInstance().registerComponent(this);
         final Timer timer = new Timer(REFRESH_MS, e -> refresh());
         timer.start();
     }
@@ -122,8 +112,6 @@ public final class DroneMapPanel extends JPanel {
         g.setFont(new Font(FONT_NAME, Font.PLAIN, FONT_SIZE));
 
         if (myDrones.isEmpty()) {
-            myScreenX = new int[0];
-            myScreenY = new int[0];
             g.setColor(GRID_TEXT);
             final FontMetrics metrics = g.getFontMetrics();
             g.drawString(EMPTY_MESSAGE, (getWidth() - metrics.stringWidth(EMPTY_MESSAGE)) / 2,
@@ -171,14 +159,10 @@ public final class DroneMapPanel extends JPanel {
         final boolean labels = count <= LABEL_LIMIT;
         final int size = labels ? DOT_SIZE : SMALL_DOT_SIZE;
         final FontMetrics metrics = theG.getFontMetrics();
-        final int[] screenX = new int[count];
-        final int[] screenY = new int[count];
         for (int i = 0; i < count; i++) {
             final Drone drone = myDrones.get(i);
             final int x = theP.x(drone.getLongitude());
             final int y = theP.y(drone.getLatitude());
-            screenX[i] = x;
-            screenY[i] = y;
             theG.setColor(statusColor(myActive.get(drone.getDroneID())));
             theG.fillOval(x - size / 2, y - size / 2, size, size);
             if (labels) {
@@ -187,49 +171,6 @@ public final class DroneMapPanel extends JPanel {
                         x + size / 2 + LABEL_GAP, y + metrics.getAscent() / 2 - 1);
             }
         }
-        myScreenX = screenX;
-        myScreenY = screenY;
-    }
-
-    /**
-     * Shows the telemetry of the drone nearest the mouse, if one is close enough.
-     */
-    @Override
-    public String getToolTipText(final MouseEvent theEvent) {
-        final int index = droneAt(theEvent.getX(), theEvent.getY());
-        if (index < 0) {
-            return null;
-        }
-        final Drone drone = myDrones.get(index);
-        final Set<AnomalyType> active = myActive.get(drone.getDroneID());
-        return "<html><b>Drone " + drone.getDroneID() + "</b><br>"
-                + String.format("Lat/Lon: %.5f, %.5f<br>", drone.getLatitude(),
-                        drone.getLongitude())
-                + String.format("Altitude: %.1f m<br>", drone.getAltitude())
-                + String.format("Battery: %.1f%%<br>", drone.getBattery())
-                + String.format("Heading: %.1f&deg;<br>", drone.getOrientation())
-                + String.format("Speed: %.1f<br>", drone.getVelocity())
-                + "Status: " + (active == null || active.isEmpty() ? "Normal" : active)
-                + "</html>";
-    }
-
-    // Index of the drone drawn closest to (x, y) within HOVER_RADIUS, or -1 if none.
-    private int droneAt(final int theX, final int theY) {
-        final int[] screenX = myScreenX;
-        final int[] screenY = myScreenY;
-        final int limit = Math.min(screenX.length, myDrones.size());
-        int best = -1;
-        int bestDistance = HOVER_RADIUS * HOVER_RADIUS;
-        for (int i = 0; i < limit; i++) {
-            final int dx = screenX[i] - theX;
-            final int dy = screenY[i] - theY;
-            final int distance = dx * dx + dy * dy;
-            if (distance <= bestDistance) {
-                best = i;
-                bestDistance = distance;
-            }
-        }
-        return best;
     }
 
     private static Color statusColor(final Set<AnomalyType> theActive) {

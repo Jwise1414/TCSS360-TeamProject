@@ -60,6 +60,7 @@ public class MonitorDashboard {
     private final JTextArea myLogArea = new JTextArea();
     private final JLabel myFilterLabel = new JLabel();
     private final DroneMapPanel myMap = new DroneMapPanel();
+    private final TelemetryTablePanel myTelemetryTable = new TelemetryTablePanel();
     private final Timer mySimulationTimer =
             new Timer(TelemetryGenerator.UPDATE_INTERVAL, e -> simulationTick());
     private final JMenuItem mySimulationItem = new JMenuItem(START_SIMULATION);
@@ -138,6 +139,17 @@ public class MonitorDashboard {
         mapPanel.add(mapLabel, BorderLayout.NORTH);
         mapPanel.add(mapHolder, BorderLayout.CENTER);
 
+        // live telemetry table under the map, one row per drone
+        final JLabel telemetryLabel = new JLabel("Live Telemetry");
+        telemetryLabel.setFont(new Font(FONT_NAME, Font.BOLD, STATUS_FONT_SIZE));
+        telemetryLabel.setForeground(TEXT);
+        telemetryLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, LOG_MARGIN / 2, 0));
+        final JPanel telemetryPanel = new JPanel(new BorderLayout());
+        telemetryPanel.setOpaque(false);
+        telemetryPanel.add(telemetryLabel, BorderLayout.NORTH);
+        telemetryPanel.add(myTelemetryTable, BorderLayout.CENTER);
+        mapPanel.add(telemetryPanel, BorderLayout.SOUTH);
+
         final JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mapPanel, logPanel);
         split.setResizeWeight(MAP_SHARE);
         split.setDividerSize(SPLIT_DIVIDER);
@@ -210,6 +222,7 @@ public class MonitorDashboard {
         final List<AnomalyRecord> found = myController.update();
         refreshLog();
         myMap.refresh();
+        myTelemetryTable.refresh();
         myStatusLabel.setText("Checked " + myController.getDroneCount() + " drones, "
                 + myController.getActiveErrors().size() + " active errors. Last check "
                 + CLOCK_FORMAT.format(Instant.now()) + " (every "
@@ -229,6 +242,7 @@ public class MonitorDashboard {
         }
         myController = theController;
         myMap.setController(theController);
+        myTelemetryTable.setController(theController);
     }
 
     public void buildMenu() {

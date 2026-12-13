@@ -10,20 +10,49 @@ public class HelpView {
     private static final String INSTRUCTIONS_TITLE = "How to Use";
 
     private static final String ABOUT_TEXT =
-            "Drone Monitor\n"
+            "Autonomous Drone Security Monitor\n"
             + "\n"
-            + "Temp text (change later)";
+            + "Simulates a fleet of drones, watches their telemetry for unsafe "
+            + "behavior, and records every anomaly in a SQLite database.\n"
+            + "\n"
+            + "Detects:\n"
+            + "  - Low battery (below 15%)\n"
+            + "  - Sudden altitude drops (more than 30 m in one update)\n"
+            + "  - Sharp turns (more than 60 degrees in one update)\n"
+            + "  - Possible GPS spoofing (position jumps over 1000 m)\n"
+            + "\n"
+            + "TCSS 360 Team Project\n"
+            + "Jason Wise, Hamsa Farah, Khalil Ahmednoor";
 
     private static final String INSTRUCTIONS_TEXT =
             "How to use the Drone Monitor\n"
             + "\n"
-            + "Temp Text (change later)";
+            + "Live Map\n"
+            + "  The simulation starts automatically. Each dot is a drone, labeled "
+            + "with its ID.\n"
+            + "  Green = normal, Yellow = low battery, Red = other anomaly.\n"
+            + "\n"
+            + "Live Telemetry\n"
+            + "  The table under the map shows every drone's position, altitude, "
+            + "battery, heading, speed and status, updated every second.\n"
+            + "\n"
+            + "Anomaly Log\n"
+            + "  New anomalies appear in the log on the right as they are detected. "
+            + "Use the Filter menu to show only one type or one drone ID.\n"
+            + "\n"
+            + "Menu\n"
+            + "  Start/Stop Simulation - start a new fleet or pause updates.\n"
+            + "  Update - run an anomaly check right now.\n"
+            + "  Active Errors - list conditions happening right now.\n"
+            + "  Search By Type - find saved anomalies of one type.\n"
+            + "  Anomaly Query - search saved anomalies by type, drone ID and "
+            + "date range (dates use yyyy-MM-dd). Leave a box empty to match anything.";
 
     private static final String FONT_NAME = "Segoe UI";
     private static final int FONT_SIZE = 13;
     private static final int TEXT_PADDING = 8;
-    private static final int DIALOG_WIDTH = 420;
-    private static final int DIALOG_HEIGHT = 260;
+    private static final int DIALOG_WIDTH = 460;
+    private static final int DIALOG_HEIGHT = 340;
 
     private final JFrame myFrame;
 
@@ -52,6 +81,8 @@ public class HelpView {
         final JTextArea area = new JTextArea(theMessage);
         area.setEditable(false);
         area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setCaretPosition(0);
         area.setFont(new Font(FONT_NAME, Font.PLAIN, FONT_SIZE));
         area.setBorder(BorderFactory.createEmptyBorder(TEXT_PADDING, TEXT_PADDING,
                 TEXT_PADDING, TEXT_PADDING));
