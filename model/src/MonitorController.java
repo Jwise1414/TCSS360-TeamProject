@@ -1,3 +1,8 @@
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -126,6 +131,38 @@ public class MonitorController {
      */
     public List<AnomalyRecord> searchByDateRange(final Instant theStart, final Instant theEnd) {
         return myService.getByDateRange(theStart, theEnd);
+    }
+
+    /**
+     * Exports the anomaly log, meaning every anomaly found since the program
+     * started (the same records as the on-screen log), to a CSV file, oldest
+     * first, replacing the file if it already exists. Older anomalies from
+     * earlier runs stay in the database and can be found with the Anomaly Query
+     * window. Ported from Hamsa Farah's Hamsa-Telemetry branch.
+     *
+     * @param theFilePath destination of the CSV file, not null
+     * @return the number of anomaly records written
+     * @throws IllegalArgumentException if theFilePath is null
+     * @throws IllegalStateException if the file cannot be written
+     */
+    public int exportAnomalyLog(final Path theFilePath) {
+        if (theFilePath == null) {
+            throw new IllegalArgumentException("Export file path cannot be null.");
+        }
+        final List<AnomalyRecord> records = getAnomalies();
+        try (BufferedWriter writer = Files.newBufferedWriter(theFilePath,
+                StandardCharsets.UTF_8)) {
+            writer.write(AnomalyRecord.CSV_HEADER);
+            writer.newLine();
+            for (final AnomalyRecord record : records) {
+                writer.write(record.toCSVRow());
+                writer.newLine();
+            }
+        } catch (final IOException e) {
+            throw new IllegalStateException("Error exporting anomaly log: "
+                    + e.getMessage(), e);
+        }
+        return records.size();
     }
 
     /**

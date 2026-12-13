@@ -2,6 +2,9 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowEvent;
+import java.io.File;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -53,6 +56,9 @@ public class MonitorDashboard {
     private static final String START_SIMULATION = "Start Simulation";
     private static final String STOP_SIMULATION = "Stop Simulation";
     private static final String COLUMN_GAP = "  ";
+    private static final String EXPORT_TITLE = "Save Anomaly Log";
+    private static final String CSV_EXTENSION = "csv";
+    private static final String DEFAULT_CSV_NAME = "anomaly-log.csv";
 
     private final JFrame myFrame = new JFrame(FRAME_TITLE);
     private final JPanel myPanel = new JPanel();
@@ -61,6 +67,7 @@ public class MonitorDashboard {
     private final JLabel myFilterLabel = new JLabel();
     private final DroneMapPanel myMap = new DroneMapPanel();
     private final TelemetryTablePanel myTelemetryTable = new TelemetryTablePanel();
+    private final AudioAlert myAudioAlert = new AudioAlert();
     private final Timer mySimulationTimer =
             new Timer(TelemetryGenerator.UPDATE_INTERVAL, e -> simulationTick());
     private final JMenuItem mySimulationItem = new JMenuItem(START_SIMULATION);
@@ -223,6 +230,7 @@ public class MonitorDashboard {
         refreshLog();
         myMap.refresh();
         myTelemetryTable.refresh();
+        myAudioAlert.alertFor(found);
         myStatusLabel.setText("Checked " + myController.getDroneCount() + " drones, "
                 + myController.getActiveErrors().size() + " active errors. Last check "
                 + CLOCK_FORMAT.format(Instant.now()) + " (every "
@@ -247,6 +255,22 @@ public class MonitorDashboard {
 
     public void buildMenu() {
         final JMenuBar menuBar = new JMenuBar();
+
+        //file logic: export the saved anomaly log to CSV, or exit
+        final JMenu fileMenu = new JMenu("File");
+        final JMenuItem csvExport = new JMenuItem("Save Anomaly Log to CSV...");
+        csvExport.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S,
+                InputEvent.CTRL_DOWN_MASK));
+        csvExport.addActionListener(e -> exportAnomalyLog());
+        fileMenu.add(csvExport);
+        fileMenu.addSeparator();
+        final JMenuItem exit = new JMenuItem("Exit");
+        // closing the window runs EXIT_ON_CLOSE, the same as clicking the X
+        exit.addActionListener(e -> myFrame.dispatchEvent(
+                new WindowEvent(myFrame, WindowEvent.WINDOW_CLOSING)));
+        fileMenu.add(exit);
+        menuBar.add(fileMenu);
+
         final JMenu menu = new JMenu("Menu");
 
         //simulation logic: one item that starts or stops the live telemetry simulation
@@ -260,6 +284,12 @@ public class MonitorDashboard {
             }
         });
         menu.add(mySimulationItem);
+
+        //sound logic: turns the low battery alarm and crash warning sounds on or off
+        final JCheckBoxMenuItem sound = new JCheckBoxMenuItem("Sound Alerts",
+                myAudioAlert.isEnabled());
+        sound.addActionListener(e -> myAudioAlert.setEnabled(sound.isSelected()));
+        menu.add(sound);
         menu.addSeparator();
 
         //update logic
@@ -362,6 +392,37 @@ public class MonitorDashboard {
         myFrame.setJMenuBar(menuBar);
         myFrame.revalidate();
         myFrame.repaint();
+    }
+
+    // Asks where to save, then writes this session's anomaly log to a CSV file.
+    // Ported from Hamsa Farah's Hamsa-Telemetry branch.
+    private void exportAnomalyLog() {
+        final JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle(EXPORT_TITLE);
+        chooser.setFileFilter(new FileNameExtensionFilter("CSV files", CSV_EXTENSION));
+        chooser.setSelectedFile(new File(DEFAULT_CSV_NAME));
+        if (chooser.showSaveDialog(myFrame) != JFileChooser.APPROVE_OPTION) {
+            return; // user cancelled
+        }
+        File file = chooser.getSelectedFile();
+        if (!file.getName().toLowerCase().endsWith("." + CSV_EXTENSION)) {
+            file = new File(file.getParentFile(), file.getName() + "." + CSV_EXTENSION);
+        }
+        if (file.exists() && JOptionPane.showConfirmDialog(myFrame,
+                file.getName() + " already exists. Replace it?", EXPORT_TITLE,
+                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            final int count = myController.exportAnomalyLog(file.toPath());
+            JOptionPane.showMessageDialog(myFrame, "Saved " + count
+                    + (count == 1 ? " anomaly" : " anomalies") + " to\n" + file.getPath(),
+                    EXPORT_TITLE, JOptionPane.INFORMATION_MESSAGE);
+        } catch (final IllegalStateException ex) {
+            // the file could not be written
+            JOptionPane.showMessageDialog(myFrame, "Could not save the anomaly log.\n"
+                    + ex.getMessage(), EXPORT_TITLE, JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     // Builds the menu item that asks for a drone ID and shows its anomalies

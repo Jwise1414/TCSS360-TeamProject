@@ -10,6 +10,9 @@ public class AnomalyRecord {
     /** Smallest allowed drone ID. */
     private static final int MIN_DRONE_ID = 0;
 
+    /** Column headings for a CSV file of anomaly records (see {@link #toCSVRow()}). */
+    public static final String CSV_HEADER = "DroneID,Timestamp,Type,Details";
+
     private final int myAnomalyID;
     private final int myDroneID;
     private final Instant myTimestamp;
@@ -71,7 +74,28 @@ public class AnomalyRecord {
         return myDetails;
     }
 
+    /**
+     * Converts the anomaly record into a properly escaped CSV row, in the
+     * order of {@link #CSV_HEADER}. Ported from Hamsa Farah's Hamsa-Telemetry branch.
+     *
+     * @return CSV-formatted anomaly record
+     */
     public String toCSVRow() {
-        return "";
+        return escapeCSV(String.valueOf(myDroneID)) + ","
+                + escapeCSV(myTimestamp.toString()) + ","
+                + escapeCSV(myType) + ","
+                + escapeCSV(myDetails);
+    }
+
+    /**
+     * Escapes a value so it can safely be written as a CSV field: wraps it in
+     * quotes and doubles any quotes inside it, so commas and quotes in the
+     * details do not break the row.
+     *
+     * @param theValue value to escape
+     * @return escaped CSV field
+     */
+    private static String escapeCSV(final String theValue) {
+        return "\"" + theValue.replace("\"", "\"\"") + "\"";
     }
 }
