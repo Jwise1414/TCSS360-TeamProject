@@ -23,6 +23,10 @@ public class MonitorController {
     /** The running simulation, or null when it is stopped. */
     private TelemetryGenerator mySimulation;
 
+    /**
+     * Creates a controller with its own anomaly detector and a service
+     * that saves anomalies to the SQLite database.
+     */
     public MonitorController() {
         final DatabaseManager database = new DatabaseManager();
         database.initializeDatabase();
@@ -52,6 +56,10 @@ public class MonitorController {
         return myDrones.get(theID);
     }
 
+    /**
+     * Returns how many drones are being monitored.
+     * @return the number of drones
+     */
     public int getDroneCount() {
         return myDrones.size();
     }
@@ -225,6 +233,10 @@ public class MonitorController {
         mySimulation = null;
     }
 
+    /**
+     * Tells whether the telemetry simulation is running.
+     * @return true if the simulation is running
+     */
     public boolean isSimulationRunning() {
         return mySimulation != null;
     }
