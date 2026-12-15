@@ -51,6 +51,12 @@ public class AnomalyQueryView {
     private final JTextField myToField = new JTextField(DATE_COLUMNS);
     private final JLabel myCountLabel = new JLabel(" ");
     private final DefaultTableModel myTableModel = new DefaultTableModel(COLUMNS, 0) {
+        /**
+         * Keeps result cells read-only.
+         * @param theRow the row index
+         * @param theColumn the column index
+         * @return false, so no cell can be edited
+         */
         @Override
         public boolean isCellEditable(final int theRow, final int theColumn) {
             return false;
