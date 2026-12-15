@@ -54,22 +54,42 @@ public class AnomalyRecord {
         myDetails = theDetails;
     }
 
+    /**
+     * Returns the database ID of this anomaly.
+     * @return the anomaly ID
+     */
     public int getAnomalyID() {
         return myAnomalyID;
     }
 
+    /**
+     * Returns the ID of the drone that had this anomaly.
+     * @return the drone ID
+     */
     public int getDroneID() {
         return myDroneID;
     }
 
+    /**
+     * Returns when the anomaly was detected.
+     * @return the detection time (UTC)
+     */
     public Instant getTimestamp() {
         return myTimestamp;
     }
 
+    /**
+     * Returns the anomaly type name, such as LOW_BATTERY.
+     * @return the anomaly type
+     */
     public String getType() {
         return myType;
     }
 
+    /**
+     * Returns the description of the anomaly and its telemetry values.
+     * @return the anomaly details
+     */
     public String getDetails() {
         return myDetails;
     }
