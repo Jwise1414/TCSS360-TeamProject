@@ -254,6 +254,9 @@ public class MonitorDashboard {
         myTelemetryTable.setController(theController);
     }
 
+    /**
+     * Builds the File, Menu, Demo, Filter and Help menus and adds them to the window.
+     */
     public void buildMenu() {
         final JMenuBar menuBar = new JMenuBar();
 
