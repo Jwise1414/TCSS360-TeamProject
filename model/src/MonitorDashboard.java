@@ -59,6 +59,7 @@ public class MonitorDashboard {
     private static final String EXPORT_TITLE = "Save Anomaly Log";
     private static final String CSV_EXTENSION = "csv";
     private static final String DEFAULT_CSV_NAME = "anomaly-log.csv";
+    private static final String FORCE_TITLE = "Force Anomaly";
 
     private final JFrame myFrame = new JFrame(FRAME_TITLE);
     private final JPanel myPanel = new JPanel();
@@ -359,6 +360,9 @@ public class MonitorDashboard {
         menuBar.add(menu);
 
         //filter logic
+        // demo logic: cause any anomaly type on demand
+        menuBar.add(buildForceAnomalyMenu());
+
         final JMenu filterMenu = new JMenu("Filter");
         final JMenuItem showAll = new JMenuItem("Show All");
         showAll.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_A,
@@ -422,6 +426,46 @@ public class MonitorDashboard {
             // the file could not be written
             JOptionPane.showMessageDialog(myFrame, "Could not save the anomaly log.\n"
                     + ex.getMessage(), EXPORT_TITLE, JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // Builds the Demo menu with one item per anomaly type. Each item asks for a
+    // drone ID and makes that drone produce the anomaly on the next update.
+    private JMenu buildForceAnomalyMenu() {
+        final JMenu demoMenu = new JMenu("Demo");
+        final JMenu forceMenu = new JMenu(FORCE_TITLE);
+        for (final AnomalyType type : AnomalyType.values()) {
+            final JMenuItem item = new JMenuItem(type.name());
+            item.addActionListener(e -> forceAnomaly(type));
+            forceMenu.add(item);
+        }
+        demoMenu.add(forceMenu);
+        return demoMenu;
+    }
+
+    // Asks which drone should produce theType, then applies it right away.
+    private void forceAnomaly(final AnomalyType theType) {
+        if (myController == null || !myController.isSimulationRunning()) {
+            JOptionPane.showMessageDialog(myFrame,
+                    "Start the simulation first (Menu > " + START_SIMULATION + ").",
+                    FORCE_TITLE, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        final Integer[] ids = myController.getDrones().stream()
+                .map(Drone::getDroneID).sorted().toArray(Integer[]::new);
+        final Integer choice = (Integer) JOptionPane.showInputDialog(myFrame,
+                "Which drone should have a " + theType.name() + "?", FORCE_TITLE,
+                JOptionPane.QUESTION_MESSAGE, null, ids, ids.length > 0 ? ids[0] : null);
+        if (choice == null) {
+            return;
+        }
+        try {
+            myController.forceAnomaly(choice, theType);
+            // run one update now so the alert shows up immediately
+            simulationTick();
+        } catch (final IllegalArgumentException | IllegalStateException ex) {
+            JOptionPane.showMessageDialog(myFrame, ex.getMessage(), FORCE_TITLE,
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 

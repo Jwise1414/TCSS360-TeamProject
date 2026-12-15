@@ -77,6 +77,13 @@ public class TelemetryGenerator {
     // On the next update the drone's reported position returns to its true position.
     private final Map<Integer, Point2D.Double> mySpoofed = new HashMap<>();
 
+    /** Battery level (percent) a drone is set to when LOW_BATTERY is forced. */
+    private static final double FORCED_LOW_BATTERY = 10.0;
+
+    // Anomalies requested through forceAnomaly, keyed by drone ID.
+    // Each one is applied on that drone's next update and then removed.
+    private final Map<Integer, AnomalyType> myForced = new HashMap<>();
+
     public TelemetryGenerator() {
         this(new Random());
     }
@@ -110,6 +117,25 @@ public class TelemetryGenerator {
      */
     public synchronized void step() {
         updateDrones();
+    }
+
+    /**
+     * Makes a drone produce the given anomaly on its next update. Used for
+     * demos and testing, so each anomaly can be shown on demand instead of
+     * waiting for a random event.
+     *
+     * @param theDroneID the ID of a drone in this simulation
+     * @param theType the anomaly to cause, not null
+     * @throws IllegalArgumentException if theType is null or no drone has theDroneID
+     */
+    public synchronized void forceAnomaly(final int theDroneID, final AnomalyType theType) {
+        if (theType == null) {
+            throw new IllegalArgumentException("Anomaly type cannot be null.");
+        }
+        if (!myHomes.containsKey(theDroneID)) {
+            throw new IllegalArgumentException("No drone with ID " + theDroneID + ".");
+        }
+        myForced.put(theDroneID, theType);
     }
 
     /**
@@ -180,9 +206,31 @@ public class TelemetryGenerator {
             double newBattery = Math.max(0,
                     drone.getBattery() - myRandom.nextDouble() * MAX_BATTERY_DRAIN);
 
-            // Occasionally add a scripted anomaly event.
-            if (myRandom.nextDouble() < EVENT_CHANCE) {
-                final Event event = Event.values()[myRandom.nextInt(Event.values().length)];
+            // A forced anomaly replaces the random event for this update,
+            // otherwise occasionally add a scripted anomaly event.
+            final AnomalyType forced = myForced.remove(id);
+            Event event = null;
+            if (forced != null) {
+                switch (forced) {
+                    case LOW_BATTERY:
+                        newBattery = Math.min(newBattery, FORCED_LOW_BATTERY);
+                        break;
+                    case SUDDEN_ALTITUDE_DROP:
+                        event = Event.ALTITUDE_DROP;
+                        break;
+                    case SHARP_TURN:
+                        event = Event.SHARP_TURN;
+                        break;
+                    case GPS_LOCATION_JUMP:
+                        event = Event.GPS_SPOOF;
+                        break;
+                    default:
+                        break;
+                }
+            } else if (myRandom.nextDouble() < EVENT_CHANCE) {
+                event = Event.values()[myRandom.nextInt(Event.values().length)];
+            }
+            if (event != null) {
                 switch (event) {
                     case ALTITUDE_DROP:
                         newAltitude -= randomBetween(MIN_EVENT_DROP, MAX_EVENT_DROP);

@@ -55,7 +55,11 @@ public class HelpView {
             + "  Active Errors - list conditions happening right now.\n"
             + "  Search By Type - find saved anomalies of one type.\n"
             + "  Anomaly Query - search saved anomalies by type, drone ID and "
-            + "date range (dates use yyyy-MM-dd). Leave a box empty to match anything.";
+            + "date range (dates use yyyy-MM-dd). Leave a box empty to match anything.\n"
+            + "\n"
+            + "Demo\n"
+            + "  Force Anomaly - pick an anomaly type and a drone, and that drone "
+            + "produces the anomaly on the next update. Useful for demos and testing.";
 
     private static final String FONT_NAME = "Segoe UI";
     private static final int FONT_SIZE = 13;

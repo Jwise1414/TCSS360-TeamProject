@@ -203,6 +203,22 @@ public class MonitorController {
     }
 
     /**
+     * Makes a simulated drone produce the given anomaly on the next update,
+     * so each anomaly type can be demonstrated on demand.
+     *
+     * @param theDroneID the ID of a simulated drone
+     * @param theType the anomaly to cause, not null
+     * @throws IllegalStateException if the simulation is not running
+     * @throws IllegalArgumentException if theType is null or the ID is unknown
+     */
+    public void forceAnomaly(final int theDroneID, final AnomalyType theType) {
+        if (mySimulation == null) {
+            throw new IllegalStateException("Start the simulation before forcing an anomaly.");
+        }
+        mySimulation.forceAnomaly(theDroneID, theType);
+    }
+
+    /**
      * Stops the simulation. The drones stay where they are on the map.
      */
     public void stopSimulation() {
