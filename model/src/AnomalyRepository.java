@@ -30,6 +30,10 @@ public class AnomalyRepository {
     // changing the database manager used by this repository.
     private final DatabaseManager myDatabaseManager;
 
+    /**
+     * Creates a repository that stores anomalies in the given database.
+     * @param theDatabaseManager provides connections to the SQLite database
+     */
     public AnomalyRepository(final DatabaseManager theDatabaseManager) {
 
         // A valid DatabaseManager is required because every database
