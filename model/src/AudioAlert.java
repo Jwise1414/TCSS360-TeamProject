@@ -63,6 +63,10 @@ public class AudioAlert {
         myEnabled = theEnabled;
     }
 
+    /**
+     * Tells whether sound alerts are turned on.
+     * @return true if sound alerts will play
+     */
     public boolean isEnabled() {
         return myEnabled;
     }
