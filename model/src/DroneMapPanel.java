@@ -102,6 +102,10 @@ public final class DroneMapPanel extends JPanel {
         repaint();
     }
 
+    /**
+     * Draws the grid and every drone in its current status color.
+     * @param theGraphics the graphics context to draw on
+     */
     @Override
     protected void paintComponent(final Graphics theGraphics) {
         super.paintComponent(theGraphics);
