@@ -84,6 +84,9 @@ public class TelemetryGenerator {
     // Each one is applied on that drone's next update and then removed.
     private final Map<Integer, AnomalyType> myForced = new HashMap<>();
 
+    /**
+     * Creates a generator with a fleet of simulated drones and a new random source.
+     */
     public TelemetryGenerator() {
         this(new Random());
     }
