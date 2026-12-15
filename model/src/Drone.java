@@ -130,34 +130,66 @@ public class Drone {
         updateVelocity(theVelocity);
     }
 
+    /**
+     * Returns the drone's latitude.
+     * @return latitude in decimal degrees
+     */
     public double getLatitude() {
         return myLatitude;
     }
 
+    /**
+     * Returns the drone's longitude.
+     * @return longitude in decimal degrees
+     */
     public double getLongitude() {
         return myLongitude;
     }
 
+    /**
+     * Returns the drone's altitude.
+     * @return altitude in meters
+     */
     public double getAltitude() {
         return myAltitude;
     }
 
+    /**
+     * Returns the drone's unique ID.
+     * @return the drone ID
+     */
     public int getDroneID() {
         return myDroneID;
     }
 
+    /**
+     * Returns the drone's remaining battery.
+     * @return battery level in percent (0 to 100)
+     */
     public double getBattery() {
         return myBattery;
     }
 
+    /**
+     * Returns the drone's heading.
+     * @return heading in degrees (0 is north)
+     */
     public double getOrientation() {
         return myOrientation;
     }
 
+    /**
+     * Returns the drone's speed.
+     * @return speed in meters per second
+     */
     public double getVelocity() {
         return myVelocity;
     }
 
+    /**
+     * Tells whether this drone is part of a running simulation.
+     * @return the simulation state of the drone
+     */
     public boolean getSimState() {
         return mySimState;
     }
