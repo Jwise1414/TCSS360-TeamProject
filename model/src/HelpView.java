@@ -82,10 +82,16 @@ public class HelpView {
         myFrame = theFrame;
     }
 
+    /**
+     * Shows the About window with the app description, thresholds and authors.
+     */
     public void showAbout() {
         display(ABOUT_TITLE, ABOUT_TEXT);
     }
 
+    /**
+     * Shows the How to Use window.
+     */
     public void showInstructions() {
         display(INSTRUCTIONS_TITLE, INSTRUCTIONS_TEXT);
     }
