@@ -14,6 +14,11 @@ public class AnomalyService {
     private final AnomalyDetector myDetector;
     private final AnomalyRepository myRepository;
 
+    /**
+     * Creates a service that detects anomalies and saves them.
+     * @param theDetector checks drone telemetry for anomalies
+     * @param theRepository stores detected anomalies in SQLite
+     */
     public AnomalyService(final AnomalyDetector theDetector,
                           final AnomalyRepository theRepository) {
         myDetector = Objects.requireNonNull(theDetector);
