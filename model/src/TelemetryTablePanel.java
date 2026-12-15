@@ -52,6 +52,12 @@ public final class TelemetryTablePanel extends JPanel {
     private final DefaultTableModel myModel = new DefaultTableModel(COLUMNS, 0) {
         private static final long serialVersionUID = 1L;
 
+        /**
+         * Keeps telemetry cells read-only.
+         * @param theRow the row index
+         * @param theColumn the column index
+         * @return false, so no cell can be edited
+         */
         @Override
         public boolean isCellEditable(final int theRow, final int theColumn) {
             return false;
@@ -167,6 +173,16 @@ public final class TelemetryTablePanel extends JPanel {
     private static final class StatusRenderer extends DefaultTableCellRenderer {
         private static final long serialVersionUID = 1L;
 
+        /**
+         * Colors the Status cell by how serious the drone's anomalies are.
+         * @param theTable the table being drawn
+         * @param theValue the cell value
+         * @param theSelected whether the cell is selected
+         * @param theFocused whether the cell has focus
+         * @param theRow the row index
+         * @param theColumn the column index
+         * @return the component used to draw the cell
+         */
         @Override
         public Component getTableCellRendererComponent(final JTable theTable,
                                                        final Object theValue,
